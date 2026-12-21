@@ -4,7 +4,7 @@ const COL = {Accepted: 'ok', 'Partially Accepted': 'pa', Rejected: 'no', 'In Pro
 const nf = new Intl.NumberFormat('en-IN'), num = (v) => v == null ? '—' : nf.format(v), pct = (v) => v == null ? '—' : (v * 100).toFixed((v > 0 && v < 0.1) || (v > 0.99 && v < 1) ? 1 : 0) + '%';
 const inr = (v) => v == null ? '—' : v >= 1e7 ? `₹${(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `₹${(v / 1e5).toFixed(2)} L` : '₹' + nf.format(Math.round(v));
 const dt = (d, f = '%d %b %Y') => d ? d3.utcFormat(f)(new Date(d + 'T00:00:00Z')) : '—';
-const FMT = {acceptRate: pct, rejectRate: pct, unitAccept: pct, unitReject: pct, share: pct, topShare: pct, secondShare: pct, value: inr, acceptedValue: inr, rejectedValue: inr, poDate: dt, updated: dt, expected: dt, delDate: dt, tat: (v) => v == null ? '—' : num(v), avgTat: (v) => v == null ? '—' : v.toFixed(1)}, NUMS = 'sent decided partial open noGrn cancelled unitsAccepted unitsRejected actions units ordered accepted rejected pending skus pos checked rejectedPos rows inDispatch inHub inGrn onlyHere'.split(' ');
+const FMT = {acceptRate: pct, rejectRate: pct, unitAccept: pct, unitReject: pct, share: pct, topShare: pct, secondShare: pct, value: inr, acceptedValue: inr, rejectedValue: inr, poDate: dt, updated: dt, expected: dt, delDate: dt, revenue: inr, perDay: (v) => v == null ? '—' : v.toFixed(1), tat: (v) => v == null ? '—' : num(v), avgTat: (v) => v == null ? '—' : v.toFixed(1)}, NUMS = 'l30 poUnits sent decided partial open noGrn cancelled unitsAccepted unitsRejected actions units ordered accepted rejected pending skus pos checked rejectedPos rows inDispatch inHub inGrn onlyHere'.split(' ');
 const show = (k, v) => FMT[k] ? FMT[k](v) : v == null || v === '' ? '—' : NUMS.includes(k) ? num(v) : String(v);
 const h = (t, a = {}, ...kids) => { const e = document.createElement(t); for (const [k, v] of Object.entries(a)) if (v != null) k === 'on' ? e.addEventListener('click', v) : k === 'style' ? e.style.cssText = v : e.setAttribute(k, v); e.append(...kids.flat().filter((x) => x != null && x !== '')); return e; };
 const icon = (...ds) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i'); s.setAttribute('aria-hidden', 'true'); for (const d of ds) { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); s.append(p); } return s; };
@@ -14,7 +14,7 @@ const ready = (el, id, msg = 'No POs match these filters.') => { const d = dash.
 
 /* navigation and filters */
 const ago = (n) => { const d = new Date(); d.setDate(d.getDate() - n + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const VIEWS = ['overview', 'map', 'cities', 'tracker', 'sku', 'checks'], view = () => VIEWS.includes(P().tab) ? P().tab : 'overview', MORE = ['action', 'focus', 'size', 'expiry', 'flag'];
+const VIEWS = ['overview', 'map', 'cities', 'tracker', 'sku', 'sales', 'checks'], view = () => VIEWS.includes(P().tab) ? P().tab : 'overview', MORE = ['action', 'focus', 'size', 'expiry', 'flag'];
 let trail = [];
 dash.onData(() => {
   const p = P(), tab = view();
@@ -97,7 +97,7 @@ body('t-best', 'city_best', 'city', (r) => drill({city: r.city, focus: 'decided'
 body('t-pos', 'view', 'po', null, {po: (r) => { const on = P().po === r.po; return link(r.po, () => dash.setParams({po: on ? '' : r.po}), {'aria-expanded': on}, icon('m9 18 6-6-6-6')); }, status: (r) => pill(r.status)}, () => { const g = P().page || 0; return list().slice(g * SIZE, (g + 1) * SIZE); },
   (r, tb, n) => P().po !== r.po ? null : h('tr', {}, h('td', {class: 'dt', colspan: n}, detail(r, tb.closest('.pt-scroll').clientWidth - 48))));
 dash.draw('pager', (el) => { const n = list().length, g = P().page || 0; if (n <= SIZE) return el.replaceChildren(h('span', {}, n ? `${num(n)} ${n === 1 ? 'PO' : 'POs'}` : '')); el.replaceChildren(h('span', {}, `${num(g * SIZE + 1)} to ${num(Math.min(n, (g + 1) * SIZE))} of ${num(n)} POs`), ...[['Previous', g - 1], ['Next', g + 1]].map(([t, x]) => { const b = h('button', {class: 'pt-btn', on: () => dash.setParams({page: x, po: ''})}, t); b.disabled = x < 0 || x * SIZE >= n; return b; })); });
-dash.draw('backname', (el) => { el.textContent = {overview: 'Overview', map: 'Geo breakdown', cities: 'Cities', sku: 'SKU rejections', checks: 'Data checks'}[trail[0]?.tab] || '—'; });
+dash.draw('backname', (el) => { el.textContent = {overview: 'Overview', map: 'Geo breakdown', cities: 'Cities', sku: 'SKU rejections', sales: 'Sales', checks: 'Data checks'}[trail[0]?.tab] || '—'; });
 dash.draw('statename', (el) => { el.textContent = P().state || '—'; });
 
 /* charts */
@@ -179,6 +179,28 @@ dash.draw('heat', (el) => {
   const tot = (o) => k === 'acceptRate' ? pct(o.c ? o.n / o.c : null) : k === 'rejected' ? num(o.r) : k === 'share' ? pct(o.n / (d3.sum(D, (d) => d.accepted) || 1)) : num(o.n), box = h('div', {class: 'pt-scroll'}); el.replaceChildren(box); const t = tip(el);
   box.append(h('table', {class: 'pt-heat'}, h('thead', {}, h('tr', {}, h('th', {}, ''), C.map(([c]) => h('th', {}, c)), h('th', {class: 't'}, 'All cities'))), h('tbody', {}, S.map(([s, o]) => h('tr', {}, h('th', {}, o.d.short), C.map(([c]) => { const d = at.get(c + '|' + s); if (!d) return h('td', {}, h('span', {class: 'pt-hn', role: 'img', 'aria-label': 'Not received'})); const b = h('button', {class: 'pt-hc', style: `background:${fill(d)}`, 'aria-label': `${d.short}, ${c}: ${f(d[k])}`, on: () => drill({city: c, state: '', sku: s, focus: 'decided'})}, f(d[k])); b.addEventListener('pointermove', (e) => t.on(e, `${d.short}, ${c}`, [['Units accepted', num(d.accepted)], ['Units rejected', num(d.rejected)], ['Acceptance', pct(d.acceptRate)], ['Share of city', pct(d.share)], ['POs', num(d.pos)]])); b.addEventListener('pointerleave', t.off); return h('td', {}, b); }), h('td', {class: 't'}, tot(o)))), h('tr', {}, h('th', {}, 'All SKUs'), C.map(([, o]) => h('td', {class: 't', style: 'text-align:center'}, k === 'share' ? '100%' : tot(o))), h('td', {class: 't'}, k === 'acceptRate' ? pct(d3.sum(D, (d) => d.accepted) / d3.sum(D, (d) => d.checked)) : k === 'share' ? '100%' : num(d3.sum(D, (d) => d[k])))))));
   el.append(legend([...(k === 'acceptRate' ? [['#D3E7E0', 'All accepted'], ['#F5E9D0', '90% or more'], ['#E3A3A3', 'Under 90%']] : [[tone[0], 'Low'], [tone.at(-1), 'High'], ...(k === 'rejected' ? [] : [['#E3A3A3', 'All rejected']])]), ['var(--bg)', k === 'rejected' ? 'None rejected, or not received' : 'Not received']]));
+});
+
+/* sales */
+const SKC = ['#526D82', '#32836B', '#D6A34D', '#6486B5', '#C58A50', '#8792A2', '#D46161', '#A9B4C2'];
+dash.draw('s-range', (el) => { const d = dash.data('sales_kpi'); el.textContent = d.status === 'ok' && d.data[0].from ? `${dt(d.data[0].from)} to ${dt(d.data[0].to)}` : '—'; });
+dash.draw('s-split', (el) => { const d = dash.data('sales_kpi'); el.textContent = d.status === 'ok' && d.data[0].splitFrom ? `${dt(d.data[0].splitFrom)} to ${dt(d.data[0].splitTo)}` : '—'; });
+for (const [n, k, f] of [['s-units', 'units', num], ['s-revenue', 'revenue', inr], ['s-avg7', 'avg7', inr], ['s-to', 'to', dt], ['s-days', 'days', num]]) dash.draw(n, (el) => { const d = dash.data('sales_kpi'); el.textContent = d.status === 'ok' ? f(d.data[0][k]) : '—'; });
+body('t-ssku', 'sales_skus', 'fsn', (r) => drill({sku: r.fsn}));
+body('t-sreg', 'sales_regions', 'region');
+for (const b of $('[data-sgrain]')) b.addEventListener('click', () => dash.setParams({sgrain: b.dataset.sgrain}));
+for (const b of $('[data-smetric]')) b.addEventListener('click', () => dash.setParams({smetric: b.dataset.smetric}));
+dash.onData(() => { const p = P(); for (const b of $('[data-sgrain]')) b.setAttribute('aria-pressed', b.dataset.sgrain === (p.sgrain || 'day')); for (const b of $('[data-smetric]')) b.setAttribute('aria-pressed', b.dataset.smetric === (p.smetric || 'units')); });
+dash.draw('salesbars', (el) => {
+  const D = ready(el, 'sales_trend', 'No sales in the file.'), C = dash.data('fkm'); if (!D) return;
+  const p = P(), k = p.smetric === 'revenue' ? 'revenue' : 'units', g = p.sgrain || 'day', cat = C.status === 'ok' ? C.data.catalog || [] : [], skus = cat.map((c) => c.fsn).filter((f) => D.some((d) => d.by[f])), name = new Map(cat.map((c) => [c.fsn, c.name])), col2 = (f) => SKC[cat.findIndex((c) => c.fsn === f) % SKC.length];
+  const fmt = k === 'revenue' ? inr : num, lab = (d) => g === 'month' ? dt(d, '%b %Y') : dt(d, '%d %b'), W = Math.max(240, el.clientWidth), x = d3.scaleBand(D.map((d) => d.period), [0, W]).padding(D.length > 40 ? 0.15 : 0.28), bw = Math.min(56, x.bandwidth()), cx = (d) => x(d.period) + x.bandwidth() / 2, y = d3.scaleLinear([0, d3.max(D, (d) => d[k]) || 1], [188, 20]).nice(), s = svg(el, W, 214, `FK Minutes sales ${k} by ${g}, split by SKU`);
+  s.append('line').attr('x2', W).attr('y1', 188).attr('y2', 188).style('stroke', 'var(--line)');
+  for (const d of D) { let b = 0; for (const f of skus) { const v = d.by[f]?.[k]; if (!v) continue; s.append('rect').attr('x', cx(d) - bw / 2).attr('width', bw).attr('y', y(b + v)).attr('height', Math.max(1, y(b) - y(b + v) - (x.step() > 8 ? 1 : 0))).style('fill', col2(f)); b += v; } }
+  if (x.step() > 30) s.append('g').selectAll('text').data(D).join('text').attr('class', 'v').attr('x', cx).attr('y', (d) => y(d[k]) - 6).attr('text-anchor', 'middle').text((d) => k === 'revenue' ? (d[k] >= 1e5 ? (d[k] / 1e5).toFixed(1) + 'L' : d[k] >= 1e3 ? Math.round(d[k] / 1e3) + 'k' : d[k]) : d[k]);
+  const step = Math.ceil(D.length / Math.max(2, Math.floor(W / 64))); D.forEach((d, i) => { if (i % step === 0) s.append('text').attr('x', cx(d)).attr('y', 206).attr('text-anchor', 'middle').text(lab(d.period)); });
+  const t = tip(el); s.append('g').selectAll('rect').data(D).join('rect').attr('x', (d) => x(d.period) - x.step() * x.paddingInner() / 2).attr('width', x.step()).attr('height', 212).style('fill', 'transparent').on('pointermove', (e, d) => t.on(e, g === 'week' ? 'Week of ' + dt(d.period) : g === 'month' ? dt(d.period, '%B %Y') : dt(d.period, '%a %d %b'), [['Units', num(d.units)], ['Revenue', inr(d.revenue)], ...skus.filter((f) => d.by[f]?.units).map((f) => [name.get(f) || f, `${num(d.by[f].units)} · ${inr(d.by[f].revenue)}`])])).on('pointerleave', t.off);
+  el.append(legend(skus.map((f) => [col2(f), name.get(f) || f])));
 });
 
 /* expanded PO record */

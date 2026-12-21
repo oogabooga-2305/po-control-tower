@@ -16,4 +16,4 @@ previous day's data stays up.
 
 - `index.html`: the page
 - `js/`: `dash.js` loads the data, `model.js` joins the sheets on PO number and works out every number, `ui.js` draws the page
-- `data/`: the daily CSV files, plus fixed files for the map (`india_states.json`, `city_points.json`) and city/state rules (`places.json`)
+- `data/`: the daily CSV files, `fkm_sales.json` (FK Minutes sales from the Daily Tracker file, updated by hand for now), plus fixed files for the map (`india_states.json`, `city_points.json`) and city/state rules (`places.json`)

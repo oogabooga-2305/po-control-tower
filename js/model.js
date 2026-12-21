@@ -252,4 +252,65 @@ dash.calc('unmapped', {
   title: 'Locations not mapped', inputs: ['pos'],
   fn: (pos) => { const m = {}; for (const r of pos) if (r.state === 'Unmapped') { const k = r.location || '(blank)', o = m[k] ??= {location: k, pos: 0, units: 0}; o.pos++; o.units += r.ordered || 0; } return Object.values(m).sort((a, b) => b.pos - a.pos); },
 });
+
+/* FK Minutes sales, from the Daily Tracker file */
+window.SALES_REGION = {Binola: 'NCR', Manesar: 'NCR', Gurugram: 'NCR', Farukhnagar: 'NCR', Pataudi: 'NCR', Delhi: 'NCR', Ghaziabad: 'NCR', Noida: 'NCR', Faridabad: 'NCR', Ballabhgarh: 'NCR', Jhajjar: 'NCR', Bulandshahr: 'NCR', Sonipat: 'Sonipat', Hooghly: 'Kolkata', Howrah: 'Kolkata', Uluberia: 'Kolkata', Kolkata: 'Kolkata', Nadia: 'Kolkata', Bhiwandi: 'Mumbai', Mumbai: 'Mumbai', 'Anekal (Bengaluru)': 'Bangalore', Bengaluru: 'Bangalore', 'Hoskote (Bengaluru)': 'Bangalore', Malur: 'Bangalore'};
+dash.calc('sales_lines', {
+  title: 'Sales lines', description: 'Every sales row in the FK Minutes Daily Tracker file, priced at the Minutes offer price of its day (MRP value where no price is listed) and grouped into a region with the tracker’s own city list.', inputs: ['fkm'],
+  fn: (fkm) => {
+    const cat = new Map((fkm.catalog || []).map((c) => [c.fsn, c])), win = (fkm.prices || []).map((p) => ({sku: p.nh_sku, start: p.start, end: p.end, offer: +p.offer}));
+    const reg = new Map((fkm.citymap || []).filter((m) => m.kind === 'sales').map((m) => [String(m.name).toUpperCase(), m.cluster]));
+    const title = (s) => String(s).toLowerCase().replace(/(^|[\s(-])([a-z])/g, (a, b, c) => b + c.toUpperCase());
+    const price = (sku, date) => { const w = win.filter((x) => x.sku === sku && x.start <= date), hit = w.find((x) => !x.end || x.end >= date) || w.sort((a, b) => (a.start < b.start ? 1 : -1))[0]; return hit ? hit.offer : null; };
+    const out = [];
+    for (const d of fkm.sales || []) {
+      let rows = []; try { rows = JSON.parse(d.rows); } catch (e) { rows = []; }
+      for (const [city, fsn, units, mrpVal] of rows) {
+        const c = cat.get(fsn), u = +units || 0, p = c ? price(c.nh_sku, d.date) : null, split = city !== 'ALL';
+        out.push({date: d.date, split, region: !split ? null : city === 'NA' ? 'City not given' : reg.get(String(city).toUpperCase()) || title(city), fsn, name: c ? c.name : fsn, units: u, revenue: Math.round(u * (p ?? (u ? +mrpVal / u : 0)))});
+      }
+    }
+    return out;
+  },
+});
+dash.calc('sales_kpi', {
+  title: 'Sales totals', description: 'Units and revenue over every day in the file. Daily average is the last 7 days in the file. Follows the SKU filter.', inputs: ['sales_lines'],
+  fn: (lines) => {
+    const sku = dash.params().sku, L = lines.filter((l) => !sku || l.fsn === sku), days = [...new Set(lines.map((l) => l.date))].sort();
+    if (!days.length) return [{units: 0, revenue: 0, from: null, to: null, days: 0, avg7: null, splitFrom: null}];
+    const last = days.at(-1), d7 = new Date(last + 'T00:00:00Z'); d7.setUTCDate(d7.getUTCDate() - 6); const s7 = d7.toISOString().slice(0, 10), split = [...new Set(lines.filter((l) => l.split).map((l) => l.date))].sort();
+    return [{units: d3.sum(L, (l) => l.units), revenue: d3.sum(L, (l) => l.revenue), from: days[0], to: last, days: days.length, avg7: Math.round(d3.sum(L.filter((l) => l.date >= s7), (l) => l.revenue) / 7), splitFrom: split[0] || null, splitTo: split.at(-1) || null}];
+  },
+});
+dash.calc('sales_trend', {
+  title: 'Sales by period and SKU', description: 'Units and revenue per day, week (from Monday) or month, split by SKU. Days with no sales count as zero. Follows the SKU filter.', inputs: ['sales_lines'],
+  fn: (lines) => {
+    const p = dash.params(), g = p.sgrain || 'day', sku = p.sku, start = (d) => { const t = new Date(d + 'T00:00:00Z'); return (g === 'week' ? d3.utcMonday.floor(t) : g === 'month' ? d3.utcMonth.floor(t) : t).toISOString().slice(0, 10); };
+    const days = [...new Set(lines.map((l) => l.date))].sort(); if (!days.length) return [];
+    const m = new Map(); for (const t of d3.utcDay.range(new Date(days[0] + 'T00:00:00Z'), d3.utcDay.offset(new Date(days.at(-1) + 'T00:00:00Z'), 1))) { const k = start(t.toISOString().slice(0, 10)); if (!m.has(k)) m.set(k, {period: k, units: 0, revenue: 0, by: {}}); }
+    for (const l of lines) { if (sku && l.fsn !== sku) continue; const o = m.get(start(l.date)), b = o.by[l.fsn] ??= {units: 0, revenue: 0}; o.units += l.units; o.revenue += l.revenue; b.units += l.units; b.revenue += l.revenue; }
+    return [...m.values()];
+  },
+});
+dash.calc('sales_skus', {
+  title: 'Sales by SKU', description: 'Units and revenue per SKU over every day in the file, the share of revenue, and units in the last 30 days of the file. Follows the SKU filter.', inputs: ['sales_lines'],
+  fn: (lines) => {
+    const sku = dash.params().sku, last = d3.max(lines, (l) => l.date); if (!last) return []; const t = new Date(last + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() - 29); const s30 = t.toISOString().slice(0, 10), m = {};
+    for (const l of lines) { if (sku && l.fsn !== sku) continue; const o = m[l.fsn] ??= {fsn: l.fsn, name: l.name, units: 0, revenue: 0, l30: 0}; o.units += l.units; o.revenue += l.revenue; if (l.date >= s30) o.l30 += l.units; }
+    const tot = d3.sum(Object.values(m), (o) => o.revenue) || 1;
+    return Object.values(m).map((o) => ({...o, share: o.revenue / tot, perDay: Math.round(o.l30 / 30 * 10) / 10})).sort((a, b) => b.revenue - a.revenue);
+  },
+});
+dash.calc('sales_regions', {
+  title: 'Sales and POs by region', description: 'Only the days with a city split. Sales are grouped with the tracker’s city list; PO cities are grouped into the same regions by Claude (NCR, Sonipat, Kolkata, Mumbai, Bangalore). PO counts and units sent are POs dated in the same days, from all Flipkart Minutes POs. Sales follow the SKU filter; POs ignore all filters.', inputs: ['sales_lines', 'pos'],
+  fn: (lines, pos) => {
+    const sku = dash.params().sku, S = lines.filter((l) => l.split), from = d3.min(S, (l) => l.date), to = d3.max(S, (l) => l.date), m = {};
+    if (!from) return [];
+    const row = (r) => m[r] ??= {region: r, units: 0, revenue: 0, pos: 0, poUnits: 0, sk: {}};
+    for (const l of S) { if (sku && l.fsn !== sku) continue; const o = row(l.region); o.units += l.units; o.revenue += l.revenue; o.sk[l.name] = (o.sk[l.name] || 0) + l.units; }
+    for (const p of pos) { if (!p.poDate || p.poDate < from || p.poDate > to || /Cancel/.test(p.status)) continue; const o = row(window.SALES_REGION[p.city] || p.city); o.pos++; o.poUnits += p.ordered || 0; }
+    return Object.values(m).map(({sk, ...o}) => { const top = Object.entries(sk).sort((a, b) => b[1] - a[1])[0]; return {...o, top: top ? `${top[0]} (${top[1]})` : null, from, to}; }).sort((a, b) => b.units - a.units || b.pos - a.pos);
+  },
+});
+
 })();

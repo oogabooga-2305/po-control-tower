@@ -140,16 +140,16 @@ select.pt-in{flex:1 1 92px;width:auto;min-width:0;max-width:150px;text-overflow:
     </section>
 
     <section id="sales" data-page hidden>
-      <p class="pt-sub" style="margin-bottom:12px">From the FK Minutes Daily Tracker file, sales from <b data-draw="s-range" data-source="sales_kpi">—</b>. This file is not updated daily yet. Only the SKU filter applies on this tab.</p>
+      <p class="pt-sub" style="margin-bottom:12px">From the FK Minutes Daily Tracker file and the Minutes sales report, sales from <b data-draw="s-range" data-source="sales_kpi">—</b>. <span data-draw="s-gap" data-source="sales_kpi"></span> Stock and open POs are from the reports uploaded on 21 Dec 2026. None of this is updated daily yet. Only the SKU filter applies on this tab.</p>
       <div class="pt-strip">
-        <div class="pt-cell" style="cursor:default"><span>Units sold</span><b data-draw="s-units" data-source="sales_kpi" data-field="units" data-row="0">—</b><span>Every day in the file</span></div>
+        <div class="pt-cell" style="cursor:default"><span>Units sold</span><b data-draw="s-units" data-source="sales_kpi" data-field="units" data-row="0">—</b><span>Every day with data</span></div>
         <div class="pt-cell" style="cursor:default"><span>Revenue</span><b data-draw="s-revenue" data-source="sales_kpi" data-field="revenue" data-row="0">—</b><span>At the Minutes offer price</span></div>
-        <div class="pt-cell" style="cursor:default"><span>Revenue a day</span><b data-draw="s-avg7" data-source="sales_kpi" data-field="avg7" data-row="0">—</b><span>Last 7 days in the file</span></div>
+        <div class="pt-cell" style="cursor:default"><span>Revenue a day</span><b data-draw="s-avg7" data-source="sales_kpi" data-field="avg7" data-row="0">—</b><span>Last 7 days with data</span></div>
         <div class="pt-cell" style="cursor:default"><span>Latest sales day</span><b data-draw="s-to" data-source="sales_kpi" data-field="to" data-row="0">—</b><span><i data-draw="s-days" data-source="sales_kpi" data-field="days" data-row="0">—</i> days of sales</span></div>
       </div>
       <div class="pt-card" id="sales-trend-card" data-embeddable><div class="pt-head"><div><h2>Sales by SKU over time</h2><p class="pt-sub">Point at a bar for its SKUs</p></div><div style="display:flex;flex-wrap:wrap;gap:8px"><div class="pt-seg" aria-label="Measure"><button data-smetric="units">Units</button><button data-smetric="revenue">Revenue</button></div><div class="pt-seg" aria-label="Period"><button data-sgrain="day">Daily</button><button data-sgrain="week">Weekly</button><button data-sgrain="month">Monthly</button></div></div></div><div class="pt-chart" data-draw="salesbars" data-source="sales_trend fkm"></div></div>
-      <div class="pt-card" id="sales-sku-card"><div class="pt-head"><div><h2>Sales by SKU</h2><p class="pt-sub">Select a SKU to see its POs</p></div></div><div class="pt-scroll"><table data-source="sales_skus" data-row-key="fsn"><thead><tr><th data-field="name">SKU</th><th data-field="fsn">FSN</th><th class="n" data-field="units">Units sold</th><th class="n" data-field="revenue">Revenue</th><th class="n" data-field="share">Share of revenue</th><th class="n" data-field="l30">Units, last 30 days</th><th class="n" data-field="perDay">Units a day, last 30 days</th></tr></thead><tbody data-draw="t-ssku"></tbody></table></div></div>
-      <div class="pt-card" id="sales-region-card"><div class="pt-head"><div><h2>Sales and POs by region</h2><p class="pt-sub">Only the days with a city split, <span data-draw="s-split" data-source="sales_kpi">—</span>. POs are those dated in the same days. PO cities are grouped into the tracker’s regions by Claude.</p></div></div><div class="pt-scroll"><table data-source="sales_regions" data-row-key="region"><thead><tr><th data-field="region">Region</th><th class="n" data-field="units">Units sold</th><th class="n" data-field="revenue">Revenue</th><th data-field="top">Top SKU (units)</th><th class="n" data-field="pos">POs sent</th><th class="n" data-field="poUnits">Units on those POs</th></tr></thead><tbody data-draw="t-sreg"></tbody></table></div></div>
+      <div class="pt-card" id="sales-sku-card"><div class="pt-head"><div><h2>Sales, stock and open POs by SKU</h2><p class="pt-sub">Days of cover is stock in stores divided by units a day over the last 14 days. Select a SKU to see its POs.</p></div></div><div class="pt-scroll"><table data-source="sales_skus" data-row-key="fsn"><thead><tr><th data-field="name">SKU</th><th data-field="fsn">FSN</th><th class="n" data-field="units">Units sold</th><th class="n" data-field="revenue">Revenue</th><th class="n" data-field="share">Share of revenue</th><th class="n" data-field="l14">Units, last 14 days</th><th class="n" data-field="perDay">Units a day</th><th class="n" data-field="stock">Stock in stores</th><th class="n" data-field="cover">Days of cover</th><th class="n" data-field="hubs">Stock in hubs</th><th class="n" data-field="onOrder">Pending on open POs</th></tr></thead><tbody data-draw="t-ssku"></tbody></table></div></div>
+      <div class="pt-card" id="sales-region-card"><div class="pt-head"><div><h2>Sales, stock and POs by region</h2><p class="pt-sub">Only the days with a city split, <span data-draw="s-split" data-source="sales_kpi">—</span>. POs are those dated in the same days. PO cities and stores are grouped into regions by Claude.</p></div></div><div class="pt-scroll"><table data-source="sales_regions" data-row-key="region"><thead><tr><th data-field="region">Region</th><th class="n" data-field="units">Units sold</th><th class="n" data-field="revenue">Revenue</th><th data-field="top">Top SKU (units)</th><th class="n" data-field="stock">Stock in stores</th><th class="n" data-field="cover">Days of cover</th><th class="n" data-field="pos">POs sent</th><th class="n" data-field="poUnits">Units on those POs</th></tr></thead><tbody data-draw="t-sreg"></tbody></table></div></div>
     </section>
 
     <section id="checks" data-page hidden>
@@ -168,9 +168,9 @@ select.pt-in{flex:1 1 92px;width:auto;min-width:0;max-width:150px;text-overflow:
   </main>
 </div></div>
 </div>
-<script src="js/d3.min.js?v=20261221a"></script>
-<script src="js/dash.js?v=20261221a"></script>
-<script src="js/model.js?v=20261221a"></script>
-<script src="js/ui.js?v=20261221a"></script>
+<script src="js/d3.min.js?v=20261221b"></script>
+<script src="js/dash.js?v=20261221b"></script>
+<script src="js/model.js?v=20261221b"></script>
+<script src="js/ui.js?v=20261221b"></script>
 </body>
 </html>

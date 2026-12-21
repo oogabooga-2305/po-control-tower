@@ -29,9 +29,9 @@ dash.loader('mp', {
 
 dash.calc('pos', {
   title: 'PO master (one row per PO number)',
-  description: 'Joins the four sheets on PO number. Accepted and rejected come only from a GRN. Delivered is never counted as accepted. Only rows tagged FK Minutes are used.',
-  inputs: ['mp', 'vendorhub', 'grn', 'grn_sku', 'places'],
-  fn: (mp, vendorhub, grn, grnSku, places) => {
+  description: 'Joins the four sheets on PO number. Accepted and rejected come only from a GRN. Delivered is never counted as accepted. Only rows tagged FK Minutes are used. Where a PO is not in Vendor Hub, its order quantity and value come from the Open PO report.',
+  inputs: ['mp', 'vendorhub', 'grn', 'grn_sku', 'places', 'fkm'],
+  fn: (mp, vendorhub, grn, grnSku, places, fkm) => {
     const S = (x) => String(x ?? '').trim();
     const N = (x) => { const t = S(x).replace(/,/g, ''); return /^\d+(\.\d+)?$/.test(t) ? +t : null; };
     const M = {jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12};
@@ -57,6 +57,8 @@ dash.calc('pos', {
       if (same) g.dup++; g.lines.push({...r, isDup: !!same});
     }
     for (const r of vendorhub) { const k = S(r['Purchase Order ID']); if (!k || k === 'Purchase Order ID') continue; const g = get(k); if (g.vh) g.vhDup++; else g.vh = r; }
+    const opn = new Map(); for (const [po, , pd, ex, , wh, ord, rec, , rej, pend, app, st] of fkm?.openpo?.lines || []) { const o = opn.get(po) || opn.set(po, {'Purchase Order ID': po, 'Order Date': pd, 'Expiry Date': ex, 'Origin Warehouse': wh, Status: st, q: 0, a: 0, r: 0, j: 0, p: 0, __src: 'Open PO report'}).get(po); o.q += ord; o.a += ord * app; o.r += rec; o.j += rej; o.p += pend; }
+    window.PO_OPEN = new Map(); for (const [po, o] of opn) { const row = {...o, 'Total Ordered Quantity': String(o.q), 'Total Amount': String(Math.round(o.a * 100) / 100), 'Total Received Quantity': String(o.r), 'Total Rejected Quantity': String(o.j), 'Total Pending Quantity': String(o.p)}; window.PO_OPEN.set(po, row); const g = get(po); if (!g.vh) g.vh = row; }
     for (const r of grn) if (S(r['PO Number'])) get(S(r['PO Number'])).grn.push(r);
     for (const r of grnSku) if (S(r['PO Number'])) get(S(r['PO Number'])).sku.push(r);
     const out = [];
@@ -110,10 +112,10 @@ dash.calc('pos', {
       const action = rejected ? 'Units rejected at GRN' : f.includes('Cancelled in Vendor Hub but delivered') ? 'Cancelled in Vendor Hub but delivered' : v && open && expiry < today ? 'PO expired before receipt' : status === 'Returned (RTO)' ? 'Returned (RTO)' : status === 'Not delivered' ? 'Not delivered' : status === 'In Progress' && del && del < today ? 'Past delivery date, still in transit' : status === 'Pending' && age > 7 ? 'Not dispatched 7+ days after PO' : pending && g.grn.length ? 'Short received, balance open' : null;
       const wh = [v?.['Origin Warehouse'], g.grn[0]?.Warehouse, location].map((x) => S(x).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/_(\d+)_nl$/, '_$1nl')).find((x) => /_wh_nl_/.test(x)) || null;
       out.push({po, poDate, warehouse: wh, location, city: pl.city || (pl.state ? 'City not given' : 'Unmapped'), state: pl.state || 'Unmapped', skus: g.sku.length ? new Set(g.sku.map((r) => r.FSN)).size : null,
-        ordered, orderedFrom: v ? 'Vendor Hub' : 'Dispatch sheet', dispatched, accepted, rejected, pending, value,
+        ordered, orderedFrom: v ? v.__src || 'Vendor Hub' : 'Dispatch sheet', dispatched, accepted, rejected, pending, value,
         acceptedValue: status === 'Accepted' ? value : null, rejectedValue: status === 'Rejected' ? value : null,
         status, updated, expected, delivered: status === 'Delivered, no GRN' || g.grn.length ? del : null, delDate: del || null, tat: (status === 'Delivered, no GRN' || g.grn.length) && del && poDate && days(poDate, del) >= 0 ? days(poDate, del) : null, expiry, reason, remark: remark || null, promo, action, age,
-        skuList: [...new Set(g.sku.map((r) => r.FSN))].join(' '), flags: f.join(' | ') || null, sources: [L.length && 'Dispatch sheet', v && 'Vendor Hub', g.grn.length && 'GRN'].filter(Boolean).join(' + ')});
+        skuList: [...new Set(g.sku.map((r) => r.FSN))].join(' '), flags: f.join(' | ') || null, sources: [L.length && 'Dispatch sheet', v && (v.__src || 'Vendor Hub'), g.grn.length && 'GRN'].filter(Boolean).join(' + ')});
     }
     return out.sort((a, b) => (b.poDate || '') < (a.poDate || '') ? -1 : 1);
   },
@@ -253,15 +255,16 @@ dash.calc('unmapped', {
   fn: (pos) => { const m = {}; for (const r of pos) if (r.state === 'Unmapped') { const k = r.location || '(blank)', o = m[k] ??= {location: k, pos: 0, units: 0}; o.pos++; o.units += r.ordered || 0; } return Object.values(m).sort((a, b) => b.pos - a.pos); },
 });
 
-/* FK Minutes sales, from the Daily Tracker file */
+/* FK Minutes sales, stock and open POs, from the files the user uploaded */
 window.SALES_REGION = {Binola: 'NCR', Manesar: 'NCR', Gurugram: 'NCR', Farukhnagar: 'NCR', Pataudi: 'NCR', Delhi: 'NCR', Ghaziabad: 'NCR', Noida: 'NCR', Faridabad: 'NCR', Ballabhgarh: 'NCR', Jhajjar: 'NCR', Bulandshahr: 'NCR', Sonipat: 'Sonipat', Hooghly: 'Kolkata', Howrah: 'Kolkata', Uluberia: 'Kolkata', Kolkata: 'Kolkata', Nadia: 'Kolkata', Bhiwandi: 'Mumbai', Mumbai: 'Mumbai', 'Anekal (Bengaluru)': 'Bangalore', Bengaluru: 'Bangalore', 'Hoskote (Bengaluru)': 'Bangalore', Malur: 'Bangalore'};
+window.salesDay = (s, n) => { const t = new Date(s + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 dash.calc('sales_lines', {
-  title: 'Sales lines', description: 'Every sales row in the FK Minutes Daily Tracker file, priced at the Minutes offer price of its day (MRP value where no price is listed) and grouped into a region with the tracker’s own city list.', inputs: ['fkm'],
+  title: 'Sales lines', description: 'Every sales row in the FK Minutes sales data, priced at the Minutes offer price of its day (the latest listed price after the price list ends, and MRP where a SKU has no price) and grouped into a region with the tracker’s city list plus a few Kolkata suburbs Claude added.', inputs: ['fkm'],
   fn: (fkm) => {
     const cat = new Map((fkm.catalog || []).map((c) => [c.fsn, c])), win = (fkm.prices || []).map((p) => ({sku: p.nh_sku, start: p.start, end: p.end, offer: +p.offer}));
     const reg = new Map((fkm.citymap || []).filter((m) => m.kind === 'sales').map((m) => [String(m.name).toUpperCase(), m.cluster]));
     const title = (s) => String(s).toLowerCase().replace(/(^|[\s(-])([a-z])/g, (a, b, c) => b + c.toUpperCase());
-    const price = (sku, date) => { const w = win.filter((x) => x.sku === sku && x.start <= date), hit = w.find((x) => !x.end || x.end >= date) || w.sort((a, b) => (a.start < b.start ? 1 : -1))[0]; return hit ? hit.offer : null; };
+    const price = (sku, date) => { if (!sku) return null; const w = win.filter((x) => x.sku === sku && x.start <= date), hit = w.find((x) => !x.end || x.end >= date) || w.sort((a, b) => (a.start < b.start ? 1 : -1))[0]; return hit ? hit.offer : null; };
     const out = [];
     for (const d of fkm.sales || []) {
       let rows = []; try { rows = JSON.parse(d.rows); } catch (e) { rows = []; }
@@ -274,42 +277,50 @@ dash.calc('sales_lines', {
   },
 });
 dash.calc('sales_kpi', {
-  title: 'Sales totals', description: 'Units and revenue over every day in the file. Daily average is the last 7 days in the file. Follows the SKU filter.', inputs: ['sales_lines'],
+  title: 'Sales totals', description: 'Units and revenue over every day with sales data. Revenue a day is the last 7 days with data. Days missing from the data are listed. Follows the SKU filter.', inputs: ['sales_lines'],
   fn: (lines) => {
     const sku = dash.params().sku, L = lines.filter((l) => !sku || l.fsn === sku), days = [...new Set(lines.map((l) => l.date))].sort();
-    if (!days.length) return [{units: 0, revenue: 0, from: null, to: null, days: 0, avg7: null, splitFrom: null}];
-    const last = days.at(-1), d7 = new Date(last + 'T00:00:00Z'); d7.setUTCDate(d7.getUTCDate() - 6); const s7 = d7.toISOString().slice(0, 10), split = [...new Set(lines.filter((l) => l.split).map((l) => l.date))].sort();
-    return [{units: d3.sum(L, (l) => l.units), revenue: d3.sum(L, (l) => l.revenue), from: days[0], to: last, days: days.length, avg7: Math.round(d3.sum(L.filter((l) => l.date >= s7), (l) => l.revenue) / 7), splitFrom: split[0] || null, splitTo: split.at(-1) || null}];
+    if (!days.length) return [{units: 0, revenue: 0, from: null, to: null, days: 0, avg7: null, gaps: ''}];
+    const have = new Set(days), gaps = []; let s = null;
+    for (let d = days[0]; d <= days.at(-1); d = window.salesDay(d, 1)) { if (!have.has(d)) { if (!s) s = d; } else if (s) { gaps.push([s, window.salesDay(d, -1)]); s = null; } }
+    const last7 = days.slice(-7), split = [...new Set(lines.filter((l) => l.split).map((l) => l.date))].sort();
+    return [{units: d3.sum(L, (l) => l.units), revenue: d3.sum(L, (l) => l.revenue), from: days[0], to: days.at(-1), days: days.length, avg7: Math.round(d3.sum(L.filter((l) => last7.includes(l.date)), (l) => l.revenue) / last7.length), splitFrom: split[0] || null, splitTo: split.at(-1) || null, gaps: gaps.map(([a, b]) => a === b ? a : `${a}|${b}`).join(',')}];
   },
 });
 dash.calc('sales_trend', {
-  title: 'Sales by period and SKU', description: 'Units and revenue per day, week (from Monday) or month, split by SKU. Days with no sales count as zero. Follows the SKU filter.', inputs: ['sales_lines'],
+  title: 'Sales by period and SKU', description: 'Units and revenue per day, week (from Monday) or month, split by SKU. Days with no sales data are marked, not counted as zero. Follows the SKU filter.', inputs: ['sales_lines'],
   fn: (lines) => {
     const p = dash.params(), g = p.sgrain || 'day', sku = p.sku, start = (d) => { const t = new Date(d + 'T00:00:00Z'); return (g === 'week' ? d3.utcMonday.floor(t) : g === 'month' ? d3.utcMonth.floor(t) : t).toISOString().slice(0, 10); };
-    const days = [...new Set(lines.map((l) => l.date))].sort(); if (!days.length) return [];
-    const m = new Map(); for (const t of d3.utcDay.range(new Date(days[0] + 'T00:00:00Z'), d3.utcDay.offset(new Date(days.at(-1) + 'T00:00:00Z'), 1))) { const k = start(t.toISOString().slice(0, 10)); if (!m.has(k)) m.set(k, {period: k, units: 0, revenue: 0, by: {}}); }
+    const days = [...new Set(lines.map((l) => l.date))].sort(), have = new Set(days); if (!days.length) return [];
+    const m = new Map(); for (let d = days[0]; d <= days.at(-1); d = window.salesDay(d, 1)) { const k = start(d), o = m.get(k) || m.set(k, {period: k, units: 0, revenue: 0, days: 0, span: 0, by: {}}).get(k); o.span++; if (have.has(d)) o.days++; }
     for (const l of lines) { if (sku && l.fsn !== sku) continue; const o = m.get(start(l.date)), b = o.by[l.fsn] ??= {units: 0, revenue: 0}; o.units += l.units; o.revenue += l.revenue; b.units += l.units; b.revenue += l.revenue; }
-    return [...m.values()];
+    return [...m.values()].map((o) => ({...o, missing: o.days === 0}));
   },
 });
 dash.calc('sales_skus', {
-  title: 'Sales by SKU', description: 'Units and revenue per SKU over every day in the file, the share of revenue, and units in the last 30 days of the file. Follows the SKU filter.', inputs: ['sales_lines'],
-  fn: (lines) => {
-    const sku = dash.params().sku, last = d3.max(lines, (l) => l.date); if (!last) return []; const t = new Date(last + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() - 29); const s30 = t.toISOString().slice(0, 10), m = {};
-    for (const l of lines) { if (sku && l.fsn !== sku) continue; const o = m[l.fsn] ??= {fsn: l.fsn, name: l.name, units: 0, revenue: 0, l30: 0}; o.units += l.units; o.revenue += l.revenue; if (l.date >= s30) o.l30 += l.units; }
+  title: 'Sales, stock and open POs by SKU', description: 'Sales over every day with data, and the last 14 days. Stock in stores and in hubs is the ATP report. Pending on open POs is Pending to receive in the Open PO report. Days of cover = stock in stores / units a day over the last 14 days. Follows the SKU filter.', inputs: ['sales_lines', 'fkm'],
+  fn: (lines, fkm) => {
+    const sku = dash.params().sku, last = d3.max(lines, (l) => l.date); if (!last) return []; const s14 = window.salesDay(last, -13), m = {}, st = fkm.stock || {}, cat = new Map((fkm.catalog || []).map((c) => [c.fsn, c.name]));
+    const row = (f) => m[f] ??= {fsn: f, name: cat.get(f) || f, units: 0, revenue: 0, l14: 0, stock: null, hubs: null, onOrder: null};
+    for (const l of lines) { if (sku && l.fsn !== sku) continue; const o = row(l.fsn); o.units += l.units; o.revenue += l.revenue; if (l.date >= s14) o.l14 += l.units; }
+    for (const [f, c] of Object.entries(st.stores || {})) if (!sku || f === sku) row(f).stock = d3.sum(Object.values(c));
+    for (const [f, c] of Object.entries(st.hubs || {})) if (!sku || f === sku) row(f).hubs = d3.sum(Object.values(c));
+    for (const l of fkm.openpo?.lines || []) if (!sku || l[1] === sku) { const o = row(l[1]); o.onOrder = (o.onOrder || 0) + l[10]; }
     const tot = d3.sum(Object.values(m), (o) => o.revenue) || 1;
-    return Object.values(m).map((o) => ({...o, share: o.revenue / tot, perDay: Math.round(o.l30 / 30 * 10) / 10})).sort((a, b) => b.revenue - a.revenue);
+    return Object.values(m).map((o) => { const perDay = Math.round(o.l14 / 14 * 10) / 10; return {...o, share: o.revenue / tot, perDay, cover: perDay && o.stock != null ? Math.round(o.stock / perDay) : null}; }).sort((a, b) => b.revenue - a.revenue);
   },
 });
 dash.calc('sales_regions', {
-  title: 'Sales and POs by region', description: 'Only the days with a city split. Sales are grouped with the tracker’s city list; PO cities are grouped into the same regions by Claude (NCR, Sonipat, Kolkata, Mumbai, Bangalore). PO counts and units sent are POs dated in the same days, from all Flipkart Minutes POs. Sales follow the SKU filter; POs ignore all filters.', inputs: ['sales_lines', 'pos'],
-  fn: (lines, pos) => {
+  title: 'Sales, stock and POs by region', description: 'Only days with a city split. Sales are grouped with the tracker’s city list; PO cities and stock-report stores are grouped into the same regions (NCR, Sonipat, Kolkata, Mumbai, Bangalore and so on) by Claude. POs are Flipkart Minutes POs dated within the same days, not cancelled. Stock in stores is the ATP report. Days of cover = stock / units a day over the last 14 days. Sales and stock follow the SKU filter; POs ignore all filters.', inputs: ['sales_lines', 'pos', 'fkm'],
+  fn: (lines, pos, fkm) => {
     const sku = dash.params().sku, S = lines.filter((l) => l.split), from = d3.min(S, (l) => l.date), to = d3.max(S, (l) => l.date), m = {};
     if (!from) return [];
-    const row = (r) => m[r] ??= {region: r, units: 0, revenue: 0, pos: 0, poUnits: 0, sk: {}};
-    for (const l of S) { if (sku && l.fsn !== sku) continue; const o = row(l.region); o.units += l.units; o.revenue += l.revenue; o.sk[l.name] = (o.sk[l.name] || 0) + l.units; }
+    const s14 = window.salesDay(to, -13), atp = new Map((fkm.citymap || []).filter((c) => c.kind === 'atp').map((c) => [c.name, c.cluster]));
+    const row = (r) => m[r] ??= {region: r, units: 0, revenue: 0, u14: 0, stock: null, pos: 0, poUnits: 0, sk: {}};
+    for (const l of S) { if (sku && l.fsn !== sku) continue; const o = row(l.region); o.units += l.units; o.revenue += l.revenue; if (l.date >= s14) o.u14 += l.units; o.sk[l.name] = (o.sk[l.name] || 0) + l.units; }
+    for (const [f, c] of Object.entries(fkm.stock?.stores || {})) { if (sku && f !== sku) continue; for (const [city, u] of Object.entries(c)) { const o = row(atp.get(city) || city); o.stock = (o.stock || 0) + u; } }
     for (const p of pos) { if (!p.poDate || p.poDate < from || p.poDate > to || /Cancel/.test(p.status)) continue; const o = row(window.SALES_REGION[p.city] || p.city); o.pos++; o.poUnits += p.ordered || 0; }
-    return Object.values(m).map(({sk, ...o}) => { const top = Object.entries(sk).sort((a, b) => b[1] - a[1])[0]; return {...o, top: top ? `${top[0]} (${top[1]})` : null, from, to}; }).sort((a, b) => b.units - a.units || b.pos - a.pos);
+    return Object.values(m).map(({sk, u14, ...o}) => { const top = Object.entries(sk).sort((a, b) => b[1] - a[1])[0], perDay = u14 / 14; return {...o, top: top ? `${top[0]} (${top[1]})` : null, cover: perDay && o.stock != null ? Math.round(o.stock / perDay) : null, from, to}; }).filter((o) => o.units || o.pos || (o.stock && o.stock >= 20)).sort((a, b) => b.units - a.units || b.pos - a.pos);
   },
 });
 

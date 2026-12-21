@@ -5,7 +5,7 @@
     mp: ['data/mp_fk_minutes.csv', 'text'], refresh: ['data/refresh.json', 'json'], places: ['data/places.json', 'json'],
     states: ['data/india_states.json', 'json'], city_points: ['data/city_points.json', 'json'],
   };
-  const DEFAULTS = {q: '', from: '', to: '', period: '', state: '', city: '', warehouse: '', status: '', sku: '', reason: '', action: '', flag: '', focus: '', size: '', expiry: '', more: false, tab: 'overview', grain: 'week', metric: 'acceptRate', heat: 'accepted', csort: 'sent', cdir: 'desc', sort: 'poDate', dir: 'desc', page: 0, po: ''};
+  const DEFAULTS = {q: '', from: '', to: '', period: '', state: '', city: '', warehouse: '', status: '', sku: '', reason: '', action: '', flag: '', focus: '', size: '', expiry: '', more: false, dperiod: '', dfrom: '', dto: '', tab: 'overview', grain: 'week', metric: 'acceptRate', heat: 'accepted', csort: 'sent', cdir: 'desc', sort: 'poDate', dir: 'desc', page: 0, po: ''};
   const calcs = {}, loaders = {}, raw = {}, cache = {}, draws = {}, ons = []; let P = {...DEFAULTS}, ver = 0, reads = null, queued = false;
   const stamp = Date.now();
   const load = (id) => {

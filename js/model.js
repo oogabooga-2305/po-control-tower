@@ -112,7 +112,7 @@ dash.calc('pos', {
       out.push({po, poDate, warehouse: wh, location, city: pl.city || (pl.state ? 'City not given' : 'Unmapped'), state: pl.state || 'Unmapped', skus: g.sku.length ? new Set(g.sku.map((r) => r.FSN)).size : null,
         ordered, orderedFrom: v ? 'Vendor Hub' : 'Dispatch sheet', dispatched, accepted, rejected, pending, value,
         acceptedValue: status === 'Accepted' ? value : null, rejectedValue: status === 'Rejected' ? value : null,
-        status, updated, expected, delivered: status === 'Delivered, no GRN' || g.grn.length ? del : null, expiry, reason, remark: remark || null, promo, action, age,
+        status, updated, expected, delivered: status === 'Delivered, no GRN' || g.grn.length ? del : null, delDate: del || null, tat: (status === 'Delivered, no GRN' || g.grn.length) && del && poDate && days(poDate, del) >= 0 ? days(poDate, del) : null, expiry, reason, remark: remark || null, promo, action, age,
         skuList: [...new Set(g.sku.map((r) => r.FSN))].join(' '), flags: f.join(' | ') || null, sources: [L.length && 'Dispatch sheet', v && 'Vendor Hub', g.grn.length && 'GRN'].filter(Boolean).join(' + ')});
     }
     return out.sort((a, b) => (b.poDate || '') < (a.poDate || '') ? -1 : 1);
@@ -127,7 +127,7 @@ dash.calc('view', {
       decided: (r) => r.accepted != null, nogrn: (r) => r.accepted == null, short: (r) => r.accepted != null && r.pending > 0, rejunits: (r) => r.rejected > 0, value: (r) => r.value != null, open: (r) => /Progress|Pending/.test(r.status), lost: (r) => /Cancel|Not del|RTO/.test(r.status), action: (r) => r.action, flagged: (r) => r.flags};
     const [lo, hi] = (p.size || '').split('-'), day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
     const due = (r) => focus.open(r) && r.expiry && (p.expiry === 'past' ? r.expiry < day(0) : r.expiry >= day(0) && r.expiry <= day(+p.expiry));
-    return pos.filter((r) => (!p.size || (r.ordered != null && r.ordered >= +lo && (!hi || r.ordered <= +hi))) && (!p.expiry || due(r)) && (!p.from || (r.poDate && r.poDate >= p.from)) && (!p.to || (r.poDate && r.poDate <= p.to)) && (!p.warehouse || r.warehouse === p.warehouse) && (!p.status || r.status === p.status)
+    return pos.filter((r) => (!p.size || (r.ordered != null && r.ordered >= +lo && (!hi || r.ordered <= +hi))) && (!p.expiry || due(r)) && (!p.from || (r.poDate && r.poDate >= p.from)) && (!p.to || (r.poDate && r.poDate <= p.to)) && (!p.dfrom || (r.delDate && r.delDate >= p.dfrom)) && (!p.dto || (r.delDate && r.delDate <= p.dto)) && (!p.warehouse || r.warehouse === p.warehouse) && (!p.status || r.status === p.status)
       && (!p.sku || r.skuList.split(' ').includes(p.sku)) && (!p.reason || (r.reason || '').split(', ').includes(p.reason)) && (!p.action || r.action === p.action) && (!p.flag || (r.flags || '').split(' | ').includes(p.flag))
       && (!p.focus || focus[p.focus]?.(r)) && (!q || `${r.po} ${r.location} ${r.city}`.toLowerCase().includes(q)))
       .map((r) => ({...r, inPlace: (!p.state || r.state === p.state) && (!p.city || r.city === p.city)}));
@@ -178,12 +178,12 @@ for (const [id, key, title] of [['by_state', 'state', 'POs by state'], ['by_city
 window.poRoll = (rows, key) => {
   const m = {};
   for (const r of rows) {
-    const o = m[r[key]] ??= {[key]: r[key], state: r.state, sent: 0, accepted: 0, rejected: 0, partial: 0, open: 0, noGrn: 0, failed: 0, cancelled: 0, value: null, acceptedValue: null, rejectedValue: null, units: 0, unitsAccepted: null, unitsRejected: null, rejPos: 0, actions: 0};
+    const o = m[r[key]] ??= {[key]: r[key], state: r.state, sent: 0, accepted: 0, rejected: 0, partial: 0, open: 0, noGrn: 0, failed: 0, cancelled: 0, value: null, acceptedValue: null, rejectedValue: null, units: 0, unitsAccepted: null, unitsRejected: null, rejPos: 0, actions: 0, tatSum: 0, tatN: 0};
     o.sent++; const k = {Accepted: 'accepted', Rejected: 'rejected', 'Partially Accepted': 'partial', 'In Progress': 'open', 'Pending': 'open', 'Delivered, no GRN': 'noGrn', 'Not delivered': 'failed', 'Returned (RTO)': 'failed', Cancelled: 'cancelled'}[r.status]; o[k]++;
-    o.units += r.ordered || 0; if (r.rejected > 0) o.rejPos++; if (r.action) o.actions++;
+    o.units += r.ordered || 0; if (r.rejected > 0) o.rejPos++; if (r.action) o.actions++; if (r.tat != null) { o.tatSum += r.tat; o.tatN++; }
     for (const [a, b] of [['value', 'value'], ['acceptedValue', 'acceptedValue'], ['rejectedValue', 'rejectedValue'], ['unitsAccepted', 'accepted'], ['unitsRejected', 'rejected']]) if (r[b] != null) o[a] = (o[a] || 0) + r[b];
   }
-  return Object.values(m).map((o) => { const d = o.accepted + o.rejected + o.partial, x = d + o.noGrn; return {...o, decided: d, acceptRate: d ? o.accepted / d : null, rejectRate: d ? o.rejected / d : null, deliverRate: x + o.failed ? x / (x + o.failed) : null}; }).sort((a, b) => b.sent - a.sent);
+  return Object.values(m).map((o) => { const d = o.accepted + o.rejected + o.partial, x = d + o.noGrn; return {...o, decided: d, acceptRate: d ? o.accepted / d : null, rejectRate: d ? o.rejected / d : null, deliverRate: x + o.failed ? x / (x + o.failed) : null, avgTat: o.tatN ? Math.round(o.tatSum / o.tatN * 10) / 10 : null}; }).sort((a, b) => b.sent - a.sent);
 };
 
 dash.calc('skus', {
